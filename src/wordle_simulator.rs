@@ -2,7 +2,7 @@
 
 use rand::Rng;
 
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, PartialEq)]
 pub enum WordleLetterResult {
   CorrectSpot,
   IncorrectSpot,
@@ -24,6 +24,15 @@ impl WordleSimulator {
     }
   }
 
+  pub fn set_word(&mut self, word: &'static str) -> Result<(), &str> {
+    if word.len() != 5 {
+      return Err("Word must be exactly 5 characters")
+    }
+
+    self.word = word;
+    Ok(())
+  }
+
   fn get_random_valid_wordle_word() -> &'static str {
     let words: Vec<&str> = WORDLE_WORDS.trim().lines().collect();
     words[rand::thread_rng().gen_range(0..words.len())]
@@ -31,25 +40,43 @@ impl WordleSimulator {
 
   // Returns the result of the guess made and updates the overall results var based on the guess result
   pub fn guess(&mut self, guess: [&str; 5]) -> [Option<WordleLetterResult>; 5] {
-    let mut result = [None; 5];
+    let mut result = [Some(WordleLetterResult::NotInWord); 5];
 
-    // Iterate through each letter of the guess
-    for i in 0..guess.len() {
-      // Check each letter in the word and see if the guess is in there, checking if the guess is at the correct spot as well
-      for (j, letter) in self.word.chars().enumerate() {
-        let guess = guess[i].to_ascii_lowercase();
-        // If letter is in word
-        if guess == letter.to_string() {
-          if i == j { // same index
-            result[i] = Some(WordleLetterResult::CorrectSpot);
-            break;
-          }
+    let answer: Vec<char> = self.word.to_ascii_lowercase().chars().collect();
+
+    let guess: Vec<char> = guess
+      .iter()
+      .map(|l| l.to_ascii_lowercase().chars().next().expect("Invalid guess"))
+      .collect();
+
+    // Stores number of remaining letters in the wordle answer that don't immediately match
+    // Helpful for ensuring that the correct number of spots are set to Incorrectt
+    let mut remaining = [0u8; 26];
+
+    // Determine results
+
+    // Do 1st pass for checking the correct spots
+    for i in 0..5 {
+      if guess[i] == answer[i] {
+        result[i] = Some(WordleLetterResult::CorrectSpot);
+      } else {
+        // Add the letter that isn't in the correct spot to the remaining list
+        remaining[(answer[i] as u8 - b'a') as usize] += 1;
+      }
+    }
+
+    // Do 2nd pass to check incorrect spots or not in word
+    for i in 0..5 {
+      if result[i] != Some(WordleLetterResult::CorrectSpot) {
+        let index = (guess[i] as u8 - b'a') as usize;
+        // If number of remaining occurences of the letter in the word > 0
+        if remaining[index] > 0 {
           result[i] = Some(WordleLetterResult::IncorrectSpot);
-          break;
+          remaining[index] -= 1;
         }
       }
-      result[i] = Some(WordleLetterResult::NotInWord);
     }
+    // Save results
 
     for i in 0..self.results.len() {
       // First item without anything so populate results
@@ -59,8 +86,11 @@ impl WordleSimulator {
           // Add new results
           self.results[i][j] = result[j];
         }
+        break;
       }
     }
+
+    self.guesses += 1;
 
     result
   }

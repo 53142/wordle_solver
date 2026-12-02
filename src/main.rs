@@ -13,7 +13,8 @@ fn main() {
 
 fn setup() {
     let mut a = WordleSimulator::new();
+    a.set_word("llama").unwrap();
     println!("{} {}", a.word, a.guesses);
-    println!("{:?}", a.guess(["a", "b", "c", "d", "e"]));
+    println!("{:?}", a.guess(["l", "a", "l", "m", "a"]));
     println!("{} {} {:?}", a.word, a.guesses, a.results);
 }
