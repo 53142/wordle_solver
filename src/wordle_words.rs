@@ -1,3 +1,4 @@
+pub const WORDLE_WORDS: &str = r#"
 aahed
 aalii
 aapas
@@ -14853,3 +14854,4 @@ zygal
 zygon
 zymes
 zymic
+"#;
