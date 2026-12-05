@@ -64,6 +64,16 @@ pub struct Guess {
     results: [WordleLetterResult; 5],
 }
 
+impl Guess {
+    pub fn new(letters: [char; 5], results: [WordleLetterResult; 5]) -> Self {
+        Self {
+            // Ensure all the letters are lowercase
+            letters: letters.map(|l| l.to_ascii_lowercase()),
+            results,
+        }
+    }
+}
+
 pub struct WordleSolver {
     // Stores the guess or None if that guess hasn't been done yet
     guesses: [Option<Guess>; 6],
@@ -78,142 +88,123 @@ impl WordleSolver {
                 correct_positions: [None; 5],
                 invalid_positions: [[false; 26]; 5],
                 min_letter_counts: [0u8; 26],
-                max_letter_counts: [u8::MAX; 26],
+                max_letter_counts: [5; 26],
             },
         }
     }
 
     // TODO: Make return a result instead of panicking
     // Generates and updates the constraints for the actual answer word given all of the existing words
-    fn update_constraints(&mut self) {
+    fn update_constraints(&mut self) -> Result<(), &'static str> {
         let mut new_constraints = WordConstraints {
             correct_positions: [None; 5],
             invalid_positions: [[false; 26]; 5],
             min_letter_counts: [0u8; 26],
-            max_letter_counts: [u8::MAX; 26],
+            max_letter_counts: [5; 26],
         };
 
-        for guess in self.guesses {
-            if guess.is_none() {
-                break;
-            }
-            let guess = guess.unwrap();
+        // Process each stored guess & associated result
+        for guess in self.guesses.iter().flatten() {
+            // Number of green and yellow letters
+            let mut guess_letter_counts = [0u8; 26];
 
-            // Iterate through each letters in guess, recalulating the constraints for the new word
-            for letter_index in 0..5 {
-                match guess.results[letter_index] {
+            // Which letter had at least one gray letter occurence in a guess
+            let mut has_gray_letter = [false; 26];
+
+            // For each letter in guess
+            for i in 0..5 {
+                let letter = guess.letters[i];
+                let letter_index = (letter as u8 - b'a') as usize;
+
+                match guess.results[i] {
+                    // Current letter is in the correct spot (green)
                     WordleLetterResult::CorrectSpot => {
-                        // green
-                        // If correct spot was previously defined to be something else, one of the results was likely inputted incorrectly
-                        // So, throw an error
-                        if new_constraints.correct_positions[letter_index].is_some() {
-                            panic!("Conflicting word constraints!")
+                        match new_constraints.correct_positions[i] {
+                            Some(prev_letter) if prev_letter != letter => {
+                                return Err(
+                                    "Green position letters are conflicting. Ensure data was accurately entered.",
+                                );
+                            }
+                            _ => {
+                                new_constraints.correct_positions[i] = Some(letter);
+                            }
                         }
-                        new_constraints.correct_positions[letter_index] =
-                            Some(guess.letters[letter_index]);
 
-                        // Increment min letter count
-                        new_constraints.min_letter_counts
-                            [(guess.letters[letter_index] as u8 - b'a') as usize] += 1;
+                        // Count occurrence
+                        guess_letter_counts[letter_index] += 1;
                     }
                     WordleLetterResult::IncorrectSpot => {
-                        // yellow
-                        // Record forbidden position
-                        new_constraints.invalid_positions[letter_index]
-                            [(guess.letters[letter_index] as u8 - b'a') as usize] = true;
+                        // The letter can't be in this pos
+                        new_constraints.invalid_positions[i][letter_index] = true;
 
-                        // Increment min letter count
-                        new_constraints.min_letter_counts
-                            [(guess.letters[letter_index] as u8 - b'a') as usize] += 1;
+                        // Count occurrence
+                        guess_letter_counts[letter_index] += 1;
                     }
                     WordleLetterResult::NotInWord => {
-                        // gray
-                        // Record forbidden position
-                        new_constraints.invalid_positions[letter_index]
-                            [(guess.letters[letter_index] as u8 - b'a') as usize] = true;
+                        // The letter can't be in this pos
+                        // The letter being gray doesn't necessarily mean that it isn't in the word at all
+                        // Since there can be multiple other letters
+                        new_constraints.invalid_positions[i][letter_index] = true;
 
-                        // Update max letter count
-                        // Having one char not in the word (appear gray) tells you exactly how many chars of that type must be in the word
-                        // Bc it will only be gray if there are no more occurences of that char
-                        // The max=min bc there must be exactly that many of those chars in the word
-                        new_constraints.max_letter_counts
-                            [(guess.letters[letter_index] as u8 - b'a') as usize] = new_constraints
-                            .min_letter_counts
-                            [(guess.letters[letter_index] as u8 - b'a') as usize]
+                        // Remember that this letter was gray for post-processing
+                        has_gray_letter[letter_index] = true;
                     }
                 }
             }
-        }
 
-        // Combine new constraints with existing constraints
+            // Update min & max counts
+            for i in 0..26 {
+                // Keep highest min letter occurrences count across guesses to narrow the range as much as possible
+                new_constraints.min_letter_counts[i] =
+                    new_constraints.min_letter_counts[i].max(guess_letter_counts[i]);
 
-        // First deal with correct positions
-        // If there are more correct positions previously defined, add them
-        for (i, letter) in self.constraints.correct_positions.iter().enumerate() {
-            if letter.is_some() && new_constraints.correct_positions[i].is_none() {
-                new_constraints.correct_positions[i] = *letter
-            }
-        }
-
-        // Then deal with invalid positions
-        // If there are more invalid positions previously defined, add them as well
-        for (i, letters) in self.constraints.invalid_positions.iter().enumerate() {
-            for (j, letter) in letters.iter().enumerate() {
-                // If letter previously defined as invalid for this spot, update new_constraints to match
-                if *letter && !new_constraints.invalid_positions[i][j] {
-                    new_constraints.invalid_positions[i][j] = true;
+                // If has a gray letter, answer must be exactly num of non-gray occurrences of that letter
+                if has_gray_letter[i] {
+                    new_constraints.max_letter_counts[i] =
+                        new_constraints.max_letter_counts[i].min(guess_letter_counts[i]);
                 }
             }
         }
 
-        // Then deal with min letter counts
-        // We want to keep the highest min letter count to narrow the range as much as possible
-        for i in 0..self.constraints.min_letter_counts.len() {
-            new_constraints.min_letter_counts[i] =
-                new_constraints.min_letter_counts[i].max(self.constraints.min_letter_counts[i])
-        }
-
-        // Then deal with max letter counts
-        // We want to keep the lowest max letter count to narrow the range as much as possible
-        for i in 0..self.constraints.max_letter_counts.len() {
-            new_constraints.max_letter_counts[i] =
-                new_constraints.max_letter_counts[i].min(self.constraints.max_letter_counts[i])
-        }
+        // TODO: Check for contradictions between green & forbidden positions and min & max counts
+        // this could happen if the user inputted data wrong
 
         self.constraints = new_constraints;
+        Ok(())
     }
 
     // Add a new guess and its result
-    pub fn add_guess(&mut self, guess: Guess) -> Result<(), ()> {
-        for i in 0..self.guesses.len() {
-            if self.guesses[i].is_none() {
-                self.guesses[i] = Some(guess);
+    pub fn add_guess(&mut self, guess: Guess) -> Result<(), &'static str> {
+        // Get index for guess or throw error if ran out of guesses
+        let Some(index) = self.guesses.iter().position(|guess| guess.is_none()) else {
+            return Err("You reached the max number of guesses!");
+        };
 
-                // Ensure that the constraints are up-to-date to quickly determine if the potential wordle words are valid later
-                self.update_constraints();
+        // Store guess
+        self.guesses[index] = Some(guess);
 
-                return Ok(());
-            }
+        // Reevaluate constraints with new guess
+        if let Err(error) = self.update_constraints() {
+            // Remove guess bc constraints invalid so the guess was likely typed wrong
+            self.guesses[index] = None;
+
+            return Err(error);
         }
-        Err(())
+
+        Ok(())
     }
 
-    pub fn get_optimal_wordle_word(&self) -> &str {
+    pub fn get_optimal_wordle_word(&self) -> Option<&str> {
         // If guessing the first word, return a known optimal word
         // There is no need to process any further rn
         if self.guesses[0].is_none() {
-            return "salet";
+            return Some("salet");
         }
 
-        let potential_words: Vec<&str> = WORDLE_WORDS
+        // Find the first word that satisfies answer contraints or return None
+        WORDLE_WORDS
             .trim()
             .lines()
-            .into_iter()
-            .filter(|word| self.constraints.matches(word))
-            .collect();
-
-        // For now, just return a valid word
-        // In the future this needs to return a word that narrows the range of possible words the most
-        potential_words[0]
+            .find(|word| self.constraints.matches(word))
     }
 }

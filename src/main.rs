@@ -5,7 +5,7 @@ mod wordle_words;
 
 use bevy::prelude::*;
 
-use crate::wordle_simulator::WordleSimulator;
+use crate::{models::WordleLetterResult, wordle_solver::Guess};
 
 fn main() {
     App::new()
@@ -23,25 +23,75 @@ fn setup() {
 
     let mut wordle_solver = wordle_solver::WordleSolver::new();
 
-    println!("{}", wordle_solver.get_optimal_wordle_word());
+    println!("{:?}", wordle_solver.get_optimal_wordle_word());
 
-    let _ = wordle_solver.add_result([
-        ('s', Some(models::WordleLetterResult::NotInWord)),
-        ('a', Some(models::WordleLetterResult::NotInWord)),
-        ('l', Some(models::WordleLetterResult::CorrectSpot)),
-        ('e', Some(models::WordleLetterResult::NotInWord)),
-        ('t', Some(models::WordleLetterResult::CorrectSpot)),
-    ]);
+    wordle_solver
+        .add_guess(Guess::new(
+            ['s', 'a', 'l', 'e', 't'],
+            [
+                WordleLetterResult::IncorrectSpot,
+                WordleLetterResult::NotInWord,
+                WordleLetterResult::NotInWord,
+                WordleLetterResult::IncorrectSpot,
+                WordleLetterResult::NotInWord,
+            ],
+        ))
+        .unwrap();
+    println!("{:?}", wordle_solver.get_optimal_wordle_word());
 
-    println!("{}", wordle_solver.get_optimal_wordle_word());
+    wordle_solver
+        .add_guess(Guess::new(
+            ['b', 'e', 'c', 'k', 's'],
+            [
+                WordleLetterResult::NotInWord,
+                WordleLetterResult::IncorrectSpot,
+                WordleLetterResult::IncorrectSpot,
+                WordleLetterResult::NotInWord,
+                WordleLetterResult::CorrectSpot,
+            ],
+        ))
+        .unwrap();
+    println!("{:?}", wordle_solver.get_optimal_wordle_word());
 
-    let _ = wordle_solver.add_result([
-        ('m', Some(models::WordleLetterResult::NotInWord)),
-        ('u', Some(models::WordleLetterResult::NotInWord)),
-        ('l', Some(models::WordleLetterResult::CorrectSpot)),
-        ('c', Some(models::WordleLetterResult::NotInWord)),
-        ('t', Some(models::WordleLetterResult::CorrectSpot)),
-    ]);
+    wordle_solver
+        .add_guess(Guess::new(
+            ['c', 'h', 'e', 'f', 's'],
+            [
+                WordleLetterResult::CorrectSpot,
+                WordleLetterResult::NotInWord,
+                WordleLetterResult::CorrectSpot,
+                WordleLetterResult::NotInWord,
+                WordleLetterResult::CorrectSpot,
+            ],
+        ))
+        .unwrap();
+    println!("{:?}", wordle_solver.get_optimal_wordle_word());
 
-    println!("{}", wordle_solver.get_optimal_wordle_word());
+    wordle_solver
+        .add_guess(Guess::new(
+            ['c', 'o', 'e', 'd', 's'],
+            [
+                WordleLetterResult::CorrectSpot,
+                WordleLetterResult::NotInWord,
+                WordleLetterResult::CorrectSpot,
+                WordleLetterResult::NotInWord,
+                WordleLetterResult::CorrectSpot,
+            ],
+        ))
+        .unwrap();
+    println!("{:?}", wordle_solver.get_optimal_wordle_word());
+
+    wordle_solver
+        .add_guess(Guess::new(
+            ['c', 'r', 'e', 'm', 's'],
+            [
+                WordleLetterResult::CorrectSpot,
+                WordleLetterResult::CorrectSpot,
+                WordleLetterResult::CorrectSpot,
+                WordleLetterResult::NotInWord,
+                WordleLetterResult::CorrectSpot,
+            ],
+        ))
+        .unwrap();
+    println!("{:?}", wordle_solver.get_optimal_wordle_word());
 }
