@@ -1,3 +1,5 @@
+use bevy::ecs::resource::Resource;
+
 use crate::{models::WordleLetterResult, wordle_words::WORDLE_WORDS};
 
 // Stores the different constraints on the word
@@ -74,6 +76,7 @@ impl Guess {
     }
 }
 
+#[derive(Resource)]
 pub struct WordleSolver {
     // Stores the guess or None if that guess hasn't been done yet
     guesses: [Option<Guess>; 6],
