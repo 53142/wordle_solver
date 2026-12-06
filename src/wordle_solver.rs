@@ -96,7 +96,6 @@ impl WordleSolver {
         }
     }
 
-    // TODO: Make return a result instead of panicking
     // Generates and updates the constraints for the actual answer word given all of the existing words
     fn update_constraints(&mut self) -> Result<(), &'static str> {
         let mut new_constraints = WordConstraints {
@@ -168,10 +167,6 @@ impl WordleSolver {
                 }
             }
         }
-
-        // TODO: Check for contradictions between green & forbidden positions and min & max counts
-        // this could happen if the user inputted data wrong
-
         self.constraints = new_constraints;
         Ok(())
     }
@@ -211,6 +206,7 @@ impl WordleSolver {
             .find(|word| self.constraints.matches(word))
     }
 
+    // TODO: Maybe display the results for each word as well?
     pub fn get_guesses(&self) -> String {
         let mut result = String::new();
         for guess in self.guesses.iter().flatten() {

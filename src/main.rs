@@ -4,6 +4,7 @@ mod wordle_solver;
 mod wordle_words;
 
 use bevy::{
+    input::keyboard::KeyCode::Backspace,
     input_focus::{
         AutoFocus, FocusCause, InputFocus,
         tab_navigation::{TabGroup, TabIndex, TabNavigationPlugin},
@@ -45,7 +46,7 @@ fn main() {
         .insert_resource(WordleSolver::new())
         .add_systems(Startup, setup)
         .add_systems(Update, submit_guess)
-        .add_observer(process_keyboard_input)
+        .add_systems(Update, process_keyboard_input)
         .run();
 }
 
@@ -283,30 +284,40 @@ fn spawn_letter_tile(commands: &mut Commands, index: usize) -> Entity {
 }
 
 // Automatically advance the cursor to the next input box after a character was typed
-// Todo: figure out how to backspace when textbox empty
 fn process_keyboard_input(
-    on: On<TextEditChange>,
+    keyboard: Res<ButtonInput<KeyCode>>,
     // Get user input
     mut input_query: Query<(&EditableText, &GuessLetterInput, &mut PreviousLetterValue)>,
     all_letter_inputs: Query<(Entity, &GuessLetterInput)>,
     // used to change the focus to select the next input
     mut input_focus: ResMut<InputFocus>,
 ) {
-    let Ok((editable_text, letter_input, mut previous_value)) =
-        input_query.get_mut(on.event_target())
+    let Some(focused_entity) = input_focus.get() else {
+        return;
+    };
+
+    let Ok((editable_text, letter_input, mut previous_value)) = input_query.get_mut(focused_entity)
     else {
         return;
     };
 
     let current_val = editable_text.value().to_string();
 
-    // If value hasn't changed, return so cursor movements don't advance the letter
+    // Backspace when deleting letter or letter already deleted
+    if keyboard.just_pressed(Backspace) {
+        let prev_index = letter_input.0.saturating_sub(1);
+        if let Some((next_entity, _)) = all_letter_inputs.iter().find(|(_, i)| i.0 == prev_index) {
+            input_focus.set(next_entity, FocusCause::Navigated)
+        };
+        return;
+    }
+
     if current_val == previous_value.0 {
         return;
     }
 
     // Determine next letter input index
-    let next_index = if current_val.is_empty() {
+    let next_index = if current_val.is_empty() || keyboard.just_pressed(Backspace) {
         // Current value changed to empty so the letter was deleted
         // Do a saturating sub to ensure don't underflow and try to get too small of an input
         letter_input.0.saturating_sub(1)
@@ -324,7 +335,6 @@ fn process_keyboard_input(
 }
 
 // Check if guess submitted and if so submit guess
-// TODO: CHANGE EXPECT AND PANIC AND MAKE FUNCTION RETURN RESULT
 fn submit_guess(
     keyboard: Res<ButtonInput<KeyCode>>,
     mut solver: ResMut<WordleSolver>,
@@ -397,7 +407,7 @@ fn submit_guess(
             b'G' => WordleLetterResult::CorrectSpot,
             b'Y' => WordleLetterResult::IncorrectSpot,
             b'B' => WordleLetterResult::NotInWord,
-            _ => panic!("Invalid feedback text entered"),
+            _ => unreachable!(),
         };
     }
 
@@ -411,13 +421,12 @@ fn submit_guess(
         "Next word: {}",
         solver.get_optimal_wordle_word().unwrap_or("VERIFY INPUT!")
     );
+
     println!("Solver best option: {:?}", solver.get_optimal_wordle_word());
 
     prev_guesses.0 = solver.get_guesses();
 
-    // Clear inputs
-
-    // Clear the letter inputs
+    // Clear letter inputs
     for (mut input, _) in &mut guess_inputs {
         input.clear();
     }
