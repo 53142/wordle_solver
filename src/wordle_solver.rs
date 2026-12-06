@@ -210,4 +210,15 @@ impl WordleSolver {
             .lines()
             .find(|word| self.constraints.matches(word))
     }
+
+    pub fn get_guesses(&self) -> String {
+        let mut result = String::new();
+        for guess in self.guesses.iter().flatten() {
+            // Add array elements to the result string
+            result.extend(guess.letters);
+            result.push('\n');
+        }
+
+        result
+    }
 }

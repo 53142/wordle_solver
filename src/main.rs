@@ -27,6 +27,9 @@ struct FeedbackInput;
 #[derive(Component)]
 struct OutputText;
 
+#[derive(Component)]
+struct PreviousGuessesText;
+
 // Used to identify the letter that the input is on
 #[derive(Component)]
 struct GuessLetterInput(usize);
@@ -178,6 +181,29 @@ fn setup(mut commands: Commands) {
         ))
         .id();
 
+    let prev_guesses_label = commands
+        .spawn((
+            Text::new("Previous Guesses:"),
+            TextFont {
+                font_size: FontSize::Px(14.0),
+                ..default()
+            },
+            TextColor(Color::WHITE),
+        ))
+        .id();
+
+    let prev_guesses = commands
+        .spawn((
+            Text::new(""),
+            TextFont {
+                font_size: FontSize::Px(12.0),
+                ..default()
+            },
+            TextColor(Color::WHITE),
+            PreviousGuessesText,
+        ))
+        .id();
+
     // Add letter inputs to the word input container
     commands
         .entity(word_input_container)
@@ -192,9 +218,14 @@ fn setup(mut commands: Commands) {
     ]);
 
     // Put everything in main container
-    commands
-        .entity(root)
-        .add_children(&[title, instructions, input_container, output]);
+    commands.entity(root).add_children(&[
+        title,
+        instructions,
+        input_container,
+        output,
+        prev_guesses_label,
+        prev_guesses,
+    ]);
 }
 
 fn spawn_letter_tile(commands: &mut Commands, index: usize) -> Entity {
@@ -299,7 +330,8 @@ fn submit_guess(
     mut solver: ResMut<WordleSolver>,
     mut guess_inputs: Query<(&mut EditableText, &GuessLetterInput), Without<FeedbackInput>>,
     mut feedback_inputs: Query<&mut EditableText, (With<FeedbackInput>, Without<GuessInput>)>,
-    mut output_query: Query<&mut Text, With<OutputText>>,
+    mut output_query: Query<&mut Text, (With<OutputText>, Without<PreviousGuessesText>)>,
+    mut prev_guesses_query: Query<&mut Text, (With<PreviousGuessesText>, Without<OutputText>)>,
 ) {
     // Guess not submitted so return
     if !keyboard.just_pressed(KeyCode::Enter) {
@@ -311,8 +343,11 @@ fn submit_guess(
         return;
     };
 
-
     let Ok(mut output) = output_query.single_mut() else {
+        return;
+    };
+
+    let Ok(mut prev_guesses) = prev_guesses_query.single_mut() else {
         return;
     };
 
@@ -320,9 +355,7 @@ fn submit_guess(
 
     for (input, letter_input) in &mut guess_inputs {
         // Get user input
-        let a = input
-            .value()
-            .to_string();
+        let a = input.value().to_string();
         let b = a.trim();
         let mut chars = b.chars();
 
@@ -341,12 +374,20 @@ fn submit_guess(
         guess_letters[letter_input.0] = letter.to_ascii_lowercase();
     }
 
-    let feedback_text = feedback_input.value().to_string().trim().to_ascii_uppercase();
+    let feedback_text = feedback_input
+        .value()
+        .to_string()
+        .trim()
+        .to_ascii_uppercase();
 
     // If feedback is too long or not G, Y, or B, it is invalid
-    if feedback_text.len() > 5
-        || !feedback_text.bytes().all(|b| matches!(b, b'G' | b'Y' | b'B')) {
-        output.0 = "Feedback should be exactly 5 characters long and use only G, Y, or B!".to_string();
+    if feedback_text.len() != 5
+        || !feedback_text
+            .bytes()
+            .all(|b| matches!(b, b'G' | b'Y' | b'B'))
+    {
+        output.0 =
+            "Feedback should be exactly 5 characters long and use only G, Y, or B!".to_string();
         return;
     }
 
@@ -362,12 +403,17 @@ fn submit_guess(
 
     let guess = Guess::new(guess_letters, results);
 
-    solver
-        .add_guess(guess)
-        .expect("Unable to add word! Are you trying to enter too many words?");
+    solver.add_guess(guess).expect(
+        "Unable to add word! Are you trying to enter too many words or is the input invalid?",
+    );
 
-    output.0 = format!("Next word: {}", solver.get_optimal_wordle_word().unwrap_or("None! Verify Input."));
+    output.0 = format!(
+        "Next word: {}",
+        solver.get_optimal_wordle_word().unwrap_or("VERIFY INPUT!")
+    );
     println!("Solver best option: {:?}", solver.get_optimal_wordle_word());
+
+    prev_guesses.0 = solver.get_guesses();
 
     // Clear inputs
 
