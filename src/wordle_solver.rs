@@ -1,14 +1,17 @@
 use bevy::ecs::resource::Resource;
 
-use crate::{models::WordleLetterResult, wordle_words::WORDLE_WORDS};
+use crate::{
+    models::{WORD_GUESSES, WORD_LENGTH, WordleLetterResult},
+    wordle_words::WORDLE_WORDS,
+};
 
 // Stores the different constraints on the word
 pub struct WordConstraints {
     // Stores the chars that must be in each individual position in the word to have a valid answer
-    correct_positions: [Option<char>; 5],
+    correct_positions: [Option<char>; WORD_LENGTH],
     // Stores the chars that aren't allowed to be in each individual position in the word to have a valid answer
     // If bool is true, the letter can't be in that position
-    invalid_positions: [[bool; 26]; 5],
+    invalid_positions: [[bool; 26]; WORD_LENGTH],
     // The min number of each letter that must be in the word, includes green and yellow
     min_letter_counts: [u8; 26],
     // The max number of each letter that must be in the word, determined if there are repeated letters and one is gray
@@ -23,7 +26,7 @@ impl WordConstraints {
         let mut letter_count = [0u8; 26];
 
         // Check each letter in the word
-        for i in 0..5 {
+        for i in 0..WORD_LENGTH {
             let letter = word[i];
 
             // Check correct positions
@@ -62,12 +65,12 @@ impl WordConstraints {
 // Stores the information for each guessed word
 #[derive(Clone, Copy)]
 pub struct Guess {
-    letters: [char; 5],
-    results: [WordleLetterResult; 5],
+    letters: [char; WORD_LENGTH],
+    results: [WordleLetterResult; WORD_LENGTH],
 }
 
 impl Guess {
-    pub fn new(letters: [char; 5], results: [WordleLetterResult; 5]) -> Self {
+    pub fn new(letters: [char; WORD_LENGTH], results: [WordleLetterResult; WORD_LENGTH]) -> Self {
         Self {
             // Ensure all the letters are lowercase
             letters: letters.map(|l| l.to_ascii_lowercase()),
@@ -79,19 +82,19 @@ impl Guess {
 #[derive(Resource)]
 pub struct WordleSolver {
     // Stores the guess or None if that guess hasn't been done yet
-    guesses: [Option<Guess>; 6],
+    guesses: [Option<Guess>; WORD_GUESSES],
     constraints: WordConstraints,
 }
 
 impl WordleSolver {
     pub fn new() -> Self {
         WordleSolver {
-            guesses: [None; 6],
+            guesses: [None; WORD_GUESSES],
             constraints: WordConstraints {
-                correct_positions: [None; 5],
-                invalid_positions: [[false; 26]; 5],
+                correct_positions: [None; WORD_LENGTH],
+                invalid_positions: [[false; 26]; WORD_LENGTH],
                 min_letter_counts: [0u8; 26],
-                max_letter_counts: [5; 26],
+                max_letter_counts: [WORD_LENGTH as u8; 26],
             },
         }
     }
@@ -99,10 +102,10 @@ impl WordleSolver {
     // Generates and updates the constraints for the actual answer word given all of the existing words
     fn update_constraints(&mut self) -> Result<(), &'static str> {
         let mut new_constraints = WordConstraints {
-            correct_positions: [None; 5],
-            invalid_positions: [[false; 26]; 5],
+            correct_positions: [None; WORD_LENGTH],
+            invalid_positions: [[false; 26]; WORD_LENGTH],
             min_letter_counts: [0u8; 26],
-            max_letter_counts: [5; 26],
+            max_letter_counts: [WORD_LENGTH as u8; 26],
         };
 
         // Process each stored guess & associated result
@@ -114,7 +117,7 @@ impl WordleSolver {
             let mut has_gray_letter = [false; 26];
 
             // For each letter in guess
-            for i in 0..5 {
+            for i in 0..WORD_LENGTH {
                 let letter = guess.letters[i];
                 let letter_index = (letter as u8 - b'a') as usize;
 

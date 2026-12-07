@@ -4,24 +4,19 @@ mod wordle_solver;
 mod wordle_words;
 
 use bevy::{
-    ecs::system::command,
-    input::keyboard::KeyCode::Backspace,
     input_focus::{
         AutoFocus, FocusCause, InputFocus,
         tab_navigation::{TabGroup, TabIndex, TabNavigationPlugin},
     },
     prelude::*,
-    text::{EditableText, EditableTextSystems, Justify::Center, TextCursorStyle},
+    text::{EditableText, EditableTextSystems, Justify::Center, TextCursorStyle, TextEditChange},
     ui_widgets::TextInput,
 };
 
 use crate::{
-    models::WordleLetterResult,
+    models::{WORD_LENGTH, WordleLetterResult},
     wordle_solver::{Guess, WordleSolver},
 };
-
-#[derive(Component)]
-struct GuessInput;
 
 #[derive(Component)]
 struct FeedbackInput;
@@ -46,16 +41,13 @@ fn main() {
         .add_plugins(TabNavigationPlugin)
         .insert_resource(WordleSolver::new())
         .add_systems(Startup, setup)
-        .add_systems(
-            PostUpdate, submit_guess
-                .after(EditableTextSystems),
-        )
+        .add_systems(PostUpdate, submit_guess.after(EditableTextSystems))
         .add_observer(process_text_edit)
         .run();
 }
 
 fn setup(mut commands: Commands) {
-    // Create camera for the polayer to see UI
+    // Create camera for the player to see UI
     commands.spawn(Camera2d);
 
     // Main UI container
@@ -89,7 +81,7 @@ fn setup(mut commands: Commands) {
         .spawn(Text::new("Enter the guess and the guess results:"))
         .id();
 
-    // Inputs section
+    // Inputs
 
     let input_container = commands
         .spawn((
@@ -126,7 +118,7 @@ fn setup(mut commands: Commands) {
         .id();
 
     // Render each letter box
-    let letter_inputs: Vec<Entity> = (0..5)
+    let letter_inputs: Vec<Entity> = (0..WORD_LENGTH)
         .map(|i| spawn_letter_tile(&mut commands, i))
         .collect();
 
@@ -146,7 +138,7 @@ fn setup(mut commands: Commands) {
     let feedback_input = commands
         .spawn((
             Node {
-                width: percent(100),
+                width: px(120),
                 border: px(2).all(),
                 padding: px(8).all(),
                 ..default()
@@ -155,8 +147,9 @@ fn setup(mut commands: Commands) {
             BackgroundColor(Color::srgb(0.15, 0.15, 0.15)),
             TextInput,
             EditableText {
-                visible_width: Some(5.0),
+                visible_width: Some(WORD_LENGTH as f32),
                 allow_newlines: false,
+                max_characters: Some(WORD_LENGTH), // Should only have to enter 5 chars for the feedback
                 ..default()
             },
             TextLayout::no_wrap().with_justify(Center),
@@ -171,7 +164,7 @@ fn setup(mut commands: Commands) {
                 unfocused_selection_color: Color::NONE,
                 ..default()
             },
-            TabIndex(5),
+            TabIndex(WORD_LENGTH as i32),
             FeedbackInput,
         ))
         .id();
@@ -305,38 +298,20 @@ fn spawn_letter_tile(commands: &mut Commands, index: usize) -> Entity {
 
 // Automatically advance the cursor to the next input box after a character was typed
 fn process_text_edit(
-    keyboard: Res<ButtonInput<KeyCode>>,
+    event: On<TextEditChange>,
     // Get user input
     mut input_query: Query<(&EditableText, &GuessLetterInput, &mut PreviousLetterValue)>,
     all_letter_inputs: Query<(Entity, &GuessLetterInput)>,
     // used to change the focus to select the next input
     mut input_focus: ResMut<InputFocus>,
 ) {
-    let Some(focused_entity) = input_focus.get() else {
-        return;
-    };
-
-    let Ok((editable_text, letter_input, mut previous_value)) = input_query.get_mut(focused_entity)
+    let Ok((editable_text, letter_input, mut previous_value)) =
+        input_query.get_mut(event.event_target())
     else {
         return;
     };
 
     let current_val = editable_text.value().to_string();
-
-    // // Don't do anything if a key is currently being held down to prevent glitchy or unwanted behavior
-    // if keyboard.get_pressed().next().is_some() {
-    //     return;
-    // }
-
-    // Backspace when deleting letter or letter already deleted
-    // Don't move back if there is a letter already in the box
-    if keyboard.just_pressed(Backspace) && current_val.is_empty() {
-        let prev_index = letter_input.0.saturating_sub(1);
-        if let Some((next_entity, _)) = all_letter_inputs.iter().find(|(_, i)| i.0 == prev_index) {
-            input_focus.set(next_entity, FocusCause::Navigated)
-        };
-        return;
-    }
 
     // If nothing changed, there is nothing to do
     if current_val == previous_value.0 {
@@ -353,12 +328,13 @@ fn process_text_edit(
         letter_input.0.saturating_add(1)
     };
 
+    // Update stored value
+    previous_value.0 = current_val;
+
     // Find the entity cooresponding to the appropriate index if can
     if let Some((next_entity, _)) = all_letter_inputs.iter().find(|(_, i)| i.0 == next_index) {
         input_focus.set(next_entity, FocusCause::Navigated)
     }
-
-    previous_value.0 = current_val;
 }
 
 // Check if guess submitted and if so process guess with the internal wordle solver engine and return the result or an error message if issues with query
@@ -371,13 +347,15 @@ fn submit_guess(
             &GuessLetterInput,
             &mut PreviousLetterValue,
         ),
-        Without<FeedbackInput>,
+        (With<GuessLetterInput>, Without<FeedbackInput>),
     >,
-    mut feedback_inputs: Query<&mut EditableText, (With<FeedbackInput>, Without<GuessInput>)>,
+    mut feedback_inputs: Query<&mut EditableText, With<FeedbackInput>>,
     mut output_query: Query<&mut Text, (With<OutputText>, Without<PreviousGuessesText>)>,
     mut prev_guesses_query: Query<&mut Text, (With<PreviousGuessesText>, Without<OutputText>)>,
+    all_letter_inputs: Query<(Entity, &GuessLetterInput)>,
+    mut input_focus: ResMut<InputFocus>,
 ) {
-    // Guess not submitted so return
+    // Guess not submitted so just return
     if !keyboard.just_pressed(KeyCode::Enter) {
         return;
     }
@@ -395,7 +373,7 @@ fn submit_guess(
         return;
     };
 
-    let mut guess_letters = [' '; 5];
+    let mut guess_letters = [' '; WORD_LENGTH];
 
     for (input, letter_input, _) in &mut guess_inputs {
         // Get user input
@@ -408,9 +386,9 @@ fn submit_guess(
             return;
         };
 
-        // Too many chars in word or there are multiple chars in each tile
-        // Or skip if the char is not a letter
-        if chars.next().is_some() || letter_input.0 >= 5 || !letter.is_alphabetic() {
+        // Too many chars in word or there are multiple chars in each tile or skip if the char is not a letter
+        if chars.next().is_some() || letter_input.0 >= WORD_LENGTH || !letter.is_ascii_alphabetic()
+        {
             output.0 = "Invalid letter input".to_string();
             return;
         }
@@ -426,7 +404,7 @@ fn submit_guess(
         .to_ascii_uppercase();
 
     // If feedback is too long or not G, Y, or B, it is invalid
-    if feedback_text.len() != 5
+    if feedback_text.len() != WORD_LENGTH
         || !feedback_text
             .bytes()
             .all(|b| matches!(b, b'G' | b'Y' | b'B'))
@@ -436,28 +414,29 @@ fn submit_guess(
         return;
     }
 
-    let mut results = [WordleLetterResult::NotInWord; 5];
+    let mut results = [WordleLetterResult::NotInWord; WORD_LENGTH];
     for (i, char) in feedback_text.bytes().enumerate() {
         results[i] = match char {
             b'G' => WordleLetterResult::CorrectSpot,
             b'Y' => WordleLetterResult::IncorrectSpot,
             b'B' => WordleLetterResult::NotInWord,
-            _ => unreachable!(),
+            _ => unreachable!(), // shouldn't be able to happen bc checked before
         };
     }
 
     let guess = Guess::new(guess_letters, results);
 
-    solver.add_guess(guess).expect(
-        "Unable to add word! Are you trying to enter too many words or is the input invalid?",
-    );
+    if solver.add_guess(guess).is_err() {
+        output.0 = "Unable to add guess! Check input or number of guesses!".to_string();
+        return;
+    }
 
     output.0 = format!(
         "Next word: {}",
-        solver.get_optimal_wordle_word().unwrap_or("VERIFY INPUT!")
+        solver
+            .get_optimal_wordle_word()
+            .unwrap_or("Conflicting input!")
     );
-
-    println!("Solver best option: {:?}", solver.get_optimal_wordle_word());
 
     prev_guesses.0 = solver.get_guesses();
 
@@ -469,4 +448,13 @@ fn submit_guess(
 
     // Clear feedback input
     feedback_input.clear();
+
+    // Reset input focus to first letter again after submitting
+    if let Some((first_input, _)) =
+        // find first input
+        all_letter_inputs.iter().find(|(_, i)| i.0 == 0)
+    {
+        // Navigate to the first input
+        input_focus.set(first_input, FocusCause::Navigated);
+    }
 }
