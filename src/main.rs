@@ -4,13 +4,14 @@ mod wordle_solver;
 mod wordle_words;
 
 use bevy::{
+    ecs::system::command,
     input::keyboard::KeyCode::Backspace,
     input_focus::{
         AutoFocus, FocusCause, InputFocus,
         tab_navigation::{TabGroup, TabIndex, TabNavigationPlugin},
     },
     prelude::*,
-    text::{EditableText, TextCursorStyle, TextEditChange},
+    text::{EditableText, EditableTextSystems, Justify::Center, TextCursorStyle},
     ui_widgets::TextInput,
 };
 
@@ -45,8 +46,11 @@ fn main() {
         .add_plugins(TabNavigationPlugin)
         .insert_resource(WordleSolver::new())
         .add_systems(Startup, setup)
-        .add_systems(Update, submit_guess)
-        .add_systems(Update, process_keyboard_input)
+        .add_systems(
+            PostUpdate, submit_guess
+                .after(EditableTextSystems),
+        )
+        .add_observer(process_text_edit)
         .run();
 }
 
@@ -73,7 +77,7 @@ fn setup(mut commands: Commands) {
         .spawn((
             Text::new("Wordle Solver"),
             TextFont {
-                font_size: FontSize::Px(40.0),
+                font_size: FontSize::Px(50.0),
                 ..default()
             },
             TextColor(Color::WHITE),
@@ -85,17 +89,18 @@ fn setup(mut commands: Commands) {
         .spawn(Text::new("Enter the guess and the guess results:"))
         .id();
 
-    // Inputs
+    // Inputs section
+
     let input_container = commands
         .spawn((
             Node {
-                width: px(300),
+                width: px(500),
                 flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
                 row_gap: px(8),
                 ..default()
             },
             TabGroup::new(0),
-            AutoFocus,
         ))
         .id();
 
@@ -103,7 +108,7 @@ fn setup(mut commands: Commands) {
         .spawn((
             Text::new("Guess"),
             TextFont {
-                font_size: FontSize::Px(18.0),
+                font_size: FontSize::Px(20.0),
                 ..default()
             },
             TextColor(Color::WHITE),
@@ -113,6 +118,7 @@ fn setup(mut commands: Commands) {
     let word_input_container = commands
         .spawn(Node {
             width: px(300),
+            justify_content: JustifyContent::Center,
             flex_direction: FlexDirection::Row,
             column_gap: px(8),
             ..default()
@@ -127,7 +133,7 @@ fn setup(mut commands: Commands) {
     // Feedback label
     let feedback_label = commands
         .spawn((
-            Text::new("Feedback (G)reen, (Y)ellow, or (B)lack"),
+            Text::new("Letter Feedback (G,Y, or B):"),
             TextFont {
                 font_size: FontSize::Px(18.0),
                 ..default()
@@ -153,12 +159,18 @@ fn setup(mut commands: Commands) {
                 allow_newlines: false,
                 ..default()
             },
-            TextLayout::no_wrap(),
+            TextLayout::no_wrap().with_justify(Center),
             TextFont {
                 font_size: FontSize::Px(24.0),
                 ..default()
             },
-            TextCursorStyle::default(),
+            TextCursorStyle {
+                color: Color::WHITE,
+                selection_color: Color::srgb(0.2, 0.4, 0.8),
+                selected_text_color: Some(Color::WHITE),
+                unfocused_selection_color: Color::NONE,
+                ..default()
+            },
             TabIndex(5),
             FeedbackInput,
         ))
@@ -173,7 +185,9 @@ fn setup(mut commands: Commands) {
                 padding: px(12).all(),
                 ..default()
             },
-            Text::new("Next suggestion: SALET"),
+            // Template text
+            Text::new("Suggested Word: SALET"),
+            TextLayout::justify(Justify::Center),
             TextFont {
                 font_size: FontSize::Px(26.0),
                 ..Default::default()
@@ -200,6 +214,7 @@ fn setup(mut commands: Commands) {
                 font_size: FontSize::Px(12.0),
                 ..default()
             },
+            TextLayout::justify(Justify::Center),
             TextColor(Color::WHITE),
             PreviousGuessesText,
         ))
@@ -277,6 +292,11 @@ fn spawn_letter_tile(commands: &mut Commands, index: usize) -> Entity {
         ))
         .id();
 
+    // Autofocus the first element
+    if index == 0 {
+        commands.entity(input).insert(AutoFocus);
+    }
+
     // Put the text input inside the visual tile.
     commands.entity(tile).add_child(input);
 
@@ -284,7 +304,7 @@ fn spawn_letter_tile(commands: &mut Commands, index: usize) -> Entity {
 }
 
 // Automatically advance the cursor to the next input box after a character was typed
-fn process_keyboard_input(
+fn process_text_edit(
     keyboard: Res<ButtonInput<KeyCode>>,
     // Get user input
     mut input_query: Query<(&EditableText, &GuessLetterInput, &mut PreviousLetterValue)>,
@@ -303,8 +323,14 @@ fn process_keyboard_input(
 
     let current_val = editable_text.value().to_string();
 
+    // // Don't do anything if a key is currently being held down to prevent glitchy or unwanted behavior
+    // if keyboard.get_pressed().next().is_some() {
+    //     return;
+    // }
+
     // Backspace when deleting letter or letter already deleted
-    if keyboard.just_pressed(Backspace) {
+    // Don't move back if there is a letter already in the box
+    if keyboard.just_pressed(Backspace) && current_val.is_empty() {
         let prev_index = letter_input.0.saturating_sub(1);
         if let Some((next_entity, _)) = all_letter_inputs.iter().find(|(_, i)| i.0 == prev_index) {
             input_focus.set(next_entity, FocusCause::Navigated)
@@ -312,12 +338,13 @@ fn process_keyboard_input(
         return;
     }
 
+    // If nothing changed, there is nothing to do
     if current_val == previous_value.0 {
         return;
     }
 
     // Determine next letter input index
-    let next_index = if current_val.is_empty() || keyboard.just_pressed(Backspace) {
+    let next_index = if current_val.is_empty() {
         // Current value changed to empty so the letter was deleted
         // Do a saturating sub to ensure don't underflow and try to get too small of an input
         letter_input.0.saturating_sub(1)
@@ -334,11 +361,18 @@ fn process_keyboard_input(
     previous_value.0 = current_val;
 }
 
-// Check if guess submitted and if so submit guess
+// Check if guess submitted and if so process guess with the internal wordle solver engine and return the result or an error message if issues with query
 fn submit_guess(
     keyboard: Res<ButtonInput<KeyCode>>,
     mut solver: ResMut<WordleSolver>,
-    mut guess_inputs: Query<(&mut EditableText, &GuessLetterInput), Without<FeedbackInput>>,
+    mut guess_inputs: Query<
+        (
+            &mut EditableText,
+            &GuessLetterInput,
+            &mut PreviousLetterValue,
+        ),
+        Without<FeedbackInput>,
+    >,
     mut feedback_inputs: Query<&mut EditableText, (With<FeedbackInput>, Without<GuessInput>)>,
     mut output_query: Query<&mut Text, (With<OutputText>, Without<PreviousGuessesText>)>,
     mut prev_guesses_query: Query<&mut Text, (With<PreviousGuessesText>, Without<OutputText>)>,
@@ -363,7 +397,7 @@ fn submit_guess(
 
     let mut guess_letters = [' '; 5];
 
-    for (input, letter_input) in &mut guess_inputs {
+    for (input, letter_input, _) in &mut guess_inputs {
         // Get user input
         let a = input.value().to_string();
         let b = a.trim();
@@ -375,7 +409,8 @@ fn submit_guess(
         };
 
         // Too many chars in word or there are multiple chars in each tile
-        if chars.next().is_some() || letter_input.0 >= 5 {
+        // Or skip if the char is not a letter
+        if chars.next().is_some() || letter_input.0 >= 5 || !letter.is_alphabetic() {
             output.0 = "Invalid letter input".to_string();
             return;
         }
@@ -426,9 +461,10 @@ fn submit_guess(
 
     prev_guesses.0 = solver.get_guesses();
 
-    // Clear letter inputs
-    for (mut input, _) in &mut guess_inputs {
+    // Clear letter inputs & reset their prev values
+    for (mut input, _, mut previous_value) in &mut guess_inputs {
         input.clear();
+        previous_value.0.clear();
     }
 
     // Clear feedback input
