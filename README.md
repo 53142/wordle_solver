@@ -1,7 +1,7 @@
 # Wordle Solver
 
 ## About
-A simple Wordle solver application that allows the user to input a Wordle word and specify the results of it to get another recommended wordle word. The application consists of a Wordle Simulator, the Wordle Solver, and a UI created with Bevy.
+A simple Wordle solver application made for fun in Rust with Bevy that allows the user to input a Wordle word and specify the results of it to get another recommended wordle word. The application consists of a Wordle Simulator, the Wordle Solver, and a UI created with Bevy.
 
 ### Simulator
 The Wordle Simulator is the first part of the application. It simulates the Wordle game to provide a baseline for testing the Wordle Solver again.
